@@ -1,0 +1,112 @@
+/// Windows: a procedure of ours on the window keeps each click as a property of it.
+namespace clicks
+
+const WM_NCDESTROY: u32 = 0x0082
+/// Tells our procedure from others on the same window.
+const SUBCLASS_ID: u64 = 0x434C4B53
+/// Clicks that wait on a window at most; more than these are lost.
+const WAITING: u64 = 8
+
+/// "BloodClick" and a letter. The first ones keep the clicks that wait; the last one, the buttons
+/// that are down.
+fn prop(slot: u64) -> [u16; 12] {
+    [66u16, 108u16, 111u16, 111u16, 100u16, 67u16, 108u16, 105u16, 99u16, 107u16, 97u16 + slot.to_u16(), 0u16]
+}
+
+/// The button of a message and whether it goes down. `wparam` tells the side ones apart.
+fn pressed(message: u32, wparam: u64) -> Option<(Button, bool)> {
+    let side: Button = if ((wparam >> 16) & 0xFFFF) == 2 { .Forward } else { .Back }
+    match message {
+        // Down, or the second one of a double click.
+        0x0204 | 0x0206 => .Some((.Right, true)),
+        0x0205 => .Some((.Right, false)),
+        0x0207 | 0x0209 => .Some((.Middle, true)),
+        0x0208 => .Some((.Middle, false)),
+        0x020B | 0x020D => .Some((side, true)),
+        0x020C => .Some((side, false)),
+        _ => .None,
+    }
+}
+
+fn bit(button: Button) -> u64 {
+    match button { .Middle => 1, .Right => 2, .Back => 4, .Forward => 8 }
+}
+
+/// Runs for each message of a watched window. It only takes notes: the message goes on.
+@target(os: "windows")
+@c_fn("blood_clicks_proc")
+pub fn blood_clicks_proc(window: u64, message: u32, wparam: u64, lparam: i64, id: u64, data: u64) -> i64 {
+    provide { ClickSys } {
+        if message == WM_NCDESTROY {
+            win_forget(window)
+        } else if pressed(message, wparam) is .Some(what) {
+            let at: u64 = (lparam & 0xFFFFFFFF).to_u64()
+            note(window, what.0, what.1, signed(at & 0xFFFF), signed((at >> 16) & 0xFFFF), (wparam & 4) != 0, (wparam & 8) != 0)
+        }
+        ClickSys.next_proc(window, message, wparam, lparam)
+    }
+}
+
+/// 16 bits with sign.
+fn signed(n: u64) -> i32 { if n >= 0x8000 { n.to_i32() - 0x10000 } else { n.to_i32() } }
+
+/// A click is a button that goes down and up inside the window.
+fn note(window: u64, button: Button, down: bool, x: i32, y: i32, shift: bool, ctrl: bool) needs { ClickSys } {
+    if std.os.target() is .Windows {
+        let downs = prop(WAITING)
+        let before = ClickSys.get_prop(window, downs[0..12])
+        let mine = bit(button)
+        let after = if down { before | mine } else { before & ~mine }
+        let _ = if after == 0 { ClickSys.remove_prop(window, downs[0..12]) } else { ClickSys.set_prop(window, downs[0..12], after).to_u64() }
+        if down || (before & mine) == 0 { return }
+        let inside = Rect { left: 0, top: 0, right: 0, bottom: 0 }
+        if ClickSys.client_rect(window, mut inside) == 0 || x < 0 || y < 0 || x >= inside.right || y >= inside.bottom { return }
+        for i in 0..WAITING {
+            let name = prop(i)
+            if ClickSys.get_prop(window, name[0..12]) == 0 {
+                let _ = ClickSys.set_prop(window, name[0..12], pack(button, x, y, shift, ctrl))
+                return
+            }
+        }
+    }
+}
+
+fn win_front() -> u64 needs { ClickSys } {
+    if std.os.target() is .Windows { ClickSys.active_window() } else { 0 }
+}
+
+fn win_watch(window: u64) -> bool needs { ClickSys } {
+    if std.os.target() is .Windows {
+        ClickSys.set_subclass(window, ClickSys.proc(), SUBCLASS_ID, 0) != 0
+    } else {
+        false
+    }
+}
+
+fn win_forget(window: u64) needs { ClickSys } {
+    if std.os.target() is .Windows {
+        for i in 0..WAITING + 1 {
+            let name = prop(i)
+            let _ = ClickSys.remove_prop(window, name[0..12])
+        }
+        let _ = ClickSys.remove_subclass(window, ClickSys.proc(), SUBCLASS_ID)
+    }
+}
+
+/// The first one that waits; the others move up.
+fn win_take(window: u64) -> Option<Click> needs { ClickSys } {
+    if std.os.target() is .Windows {
+        let first = prop(0)
+        let got = ClickSys.remove_prop(window, first[0..12])
+        if got == 0 { return .None }
+        for i in 1..WAITING {
+            let name = prop(i)
+            let next = ClickSys.remove_prop(window, name[0..12])
+            if next == 0 { break }
+            let to = prop(i - 1)
+            let _ = ClickSys.set_prop(window, to[0..12], next)
+        }
+        return unpack(window, got)
+    }
+    .None
+}

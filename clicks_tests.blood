@@ -1,0 +1,133 @@
+namespace clicks
+
+extern service TestSys {
+    @target(os = "windows")
+    fn create(ex: u32, @ptr class: [u16], title: u64, style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, module: u64, data: u64) -> u64 = "CreateWindowExW";
+    @target(os = "windows")
+    fn destroy(window: u64) -> i32 = "DestroyWindow";
+    @target(os = "windows")
+    fn send(window: u64, message: u32, wparam: u64, lparam: i64) -> i64 = "SendMessageW";
+}
+
+/// A window that is never shown, of 200 by 100 without borders.
+fn window() -> u64 needs { TestSys } {
+    if std.os.target() is .Windows {
+        return TestSys.create(0, std.sys.utf8_to_utf16_nul("STATIC"), 0, 0x80000000, 0, 0, 200, 100, 0, 0, 0, 0)
+    }
+    0
+}
+
+fn send(to: u64, message: u32, keys: u64, x: i64, y: i64) needs { TestSys } {
+    if std.os.target() is .Windows { let _ = TestSys.send(to, message, keys, ((y & 0xFFFF) << 16) | (x & 0xFFFF)) }
+}
+
+test "a click keeps everything in one number" {
+    for button in [Button.Middle, Button.Right, Button.Back, Button.Forward] {
+        for keys in [(false, false), (true, false), (false, true), (true, true)] {
+            let n = pack(button, 3839, 65535, keys.0, keys.1)
+            assert n != 0
+            assert unpack(7, n) == .Some(Click { window: 7, button, x: 3839, y: 65535, shift: keys.0, ctrl: keys.1 })
+        }
+    }
+    assert unpack(7, 0) is .None
+}
+
+test "clicks on a window are taken once and in order" {
+    if std.os.target() is .Windows {
+        provide { ClickSys, TestSys } {
+            let w = window()
+            let other = window()
+            assert w != 0 && other != 0
+            let .Some(c) = open() else { assert false; return }
+            assert c.watch(w) && c.watch(w) && c.watch(other)
+            assert c.take() is .None
+            send(w, 0x0204, 0, 10, 20)
+            assert c.take() is .None
+            send(w, 0x0205, 4, 12, 21)
+            // The second press of a double click comes with another message.
+            send(w, 0x0209, 0, 5, 5)
+            send(w, 0x0208, 8, 5, 5)
+            send(w, 0x020B, 2 << 16, 6, 6)
+            send(w, 0x020C, 2 << 16, 6, 6)
+            assert c.take() == .Some(Click { window: w, button: .Right, x: 12, y: 21, shift: true })
+            assert c.take() == .Some(Click { window: w, button: .Middle, x: 5, y: 5, ctrl: true })
+            assert c.take() == .Some(Click { window: w, button: .Forward, x: 6, y: 6 })
+            assert c.take() is .None
+            send(other, 0x0204, 0, 1, 1)
+            send(other, 0x0205, 0, 1, 1)
+            assert c.take() == .Some(Click { window: other, button: .Right, x: 1, y: 1 })
+            c.keep([other, 99])
+            assert !c.watches(w) && c.watches(other)
+            c.close()
+            assert TestSys.destroy(w) != 0 && TestSys.destroy(other) != 0
+        }
+    }
+}
+
+test "what isn't a whole click inside the window doesn't count" {
+    if std.os.target() is .Windows {
+        provide { ClickSys, TestSys } {
+            let w = window()
+            let .Some(c) = open() else { assert false; return }
+            assert c.watch(w)
+            // Let go without a press here, out by each side, and the left button.
+            send(w, 0x0205, 0, 10, 10)
+            let outs: [(i64, i64); 4] = [(-3, 10), (10, -3), (200, 10), (10, 100)]
+            for at in outs {
+                send(w, 0x0204, 0, 10, 10)
+                send(w, 0x0205, 0, at.0, at.1)
+            }
+            send(w, 0x0201, 0, 10, 10)
+            send(w, 0x0202, 0, 10, 10)
+            assert c.take() is .None
+            // More than fit: the first ones stay.
+            for x in 0i64..12i64 {
+                send(w, 0x0204, 0, x, 0)
+                send(w, 0x0205, 0, x, 0)
+            }
+            for x in 0..WAITING {
+                if c.take() is .Some(click) { assert click.x.to_u64() == x } else { assert false }
+            }
+            assert c.take() is .None
+            // A window can go away with clicks on it, and one that isn't watched keeps none.
+            send(w, 0x0204, 0, 1, 1)
+            send(w, 0x0205, 0, 1, 1)
+            c.forget(w)
+            assert !c.watches(w) && c.take() is .None
+            assert c.watch(w)
+            send(w, 0x0204, 0, 1, 1)
+            send(w, 0x0205, 0, 1, 1)
+            assert TestSys.destroy(w) != 0
+            assert c.take() is .None
+            c.close()
+        }
+    }
+}
+
+test "no window, no watching" {
+    provide { ClickSys } {
+        if open() is .Some(c) {
+            assert !c.watch(0) && !c.watches(0)
+            c.forget(0)
+            assert c.take() is .None
+            c.close()
+        }
+    }
+}
+
+/// A `ButtonRelease` of X11 for window 0x1200005.
+fn event(kind: u8, button: u8, x: u8, y: u8, high: u8, state: u8) -> Vec<u8> {
+    [kind, button, 9, 0, 1, 2, 3, 4, 1, 0, 0, 0, 5, 0, 0x20, 1, 0, 0, 0, 0, 1, 0, 1, 0, x, high, y, high, state, 4, 1, 0]
+}
+
+test "the events of X11 are read" {
+    assert x_click(event(5, 3, 40, 30, 1, 1).view_of()) == .Some(Click { window: 0x1200005, button: .Right, x: 296, y: 286, shift: true })
+    assert x_click(event(5, 2, 40, 30, 0, 20).view_of()) == .Some(Click { window: 0x1200005, button: .Middle, x: 40, y: 30, ctrl: true })
+    assert x_click(event(5, 8, 0, 0, 0, 0).view_of()) == .Some(Click { window: 0x1200005, button: .Back, x: 0, y: 0 })
+    // A press, a wheel, one from another program, one out by the left, and half of one.
+    for wrong in [event(4, 3, 1, 1, 0, 0), event(5, 4, 1, 1, 0, 0), event(133, 3, 1, 1, 0, 0), event(5, 3, 1, 1, 255, 0)] {
+        assert x_click(wrong.view_of()) is .None
+    }
+    assert x_click(event(5, 3, 1, 1, 0, 0)[0..20]) is .None
+    assert x_mods().len() == 16
+}

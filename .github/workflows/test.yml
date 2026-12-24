@@ -1,0 +1,46 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz
+          echo "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  blood-0.0.19-linux-x86_64.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar xzf blood-0.0.19-linux-x86_64.tar.gz -C "$RUNNER_TEMP/blood"
+          rm blood-0.0.19-linux-x86_64.tar.gz
+          dirname "$(find "$RUNNER_TEMP/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+      - name: Install the X server
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq --no-install-recommends libxcb1-dev xvfb xterm xdotool
+      - name: Test
+        run: |
+          blood test
+      - name: Real clicks on the window of another program
+        run: |
+          # The example takes the library from its repository; here, the one being tested.
+          mkdir "$RUNNER_TEMP/ws" && cp -r . "$RUNNER_TEMP/ws/clicks" && mv "$RUNNER_TEMP/ws/clicks/examples/follow" "$RUNNER_TEMP/ws/follow"
+          rm -rf "$RUNNER_TEMP/ws/clicks/.git" "$RUNNER_TEMP/ws/clicks/.blood"
+          echo 'Workspace { members: ["clicks", "follow"] }' > "$RUNNER_TEMP/ws/workspace.blood"
+          sed -i 's/source: .*allow_callbacks.*/allow_ffi: true }/' "$RUNNER_TEMP/ws/follow/package.blood"
+          (cd "$RUNNER_TEMP/ws" && blood build follow -o "$RUNNER_TEMP/follow")
+          export DISPLAY=:7
+          Xvfb :7 -screen 0 800x600x24 &
+          sleep 1
+          xterm -geometry 60x20+100+50 & 
+          sleep 2
+          window=$(xdotool search --onlyvisible --class xterm | head -1)
+          "$RUNNER_TEMP/follow" "$window" > "$RUNNER_TEMP/said" &
+          sleep 1
+          xdotool mousemove --window "$window" 40 30 click 3
+          xdotool mousemove --window "$window" 50 31 keydown shift click 2 keyup shift
+          xdotool mousemove --window "$window" 51 32 click 1 click 4 keydown ctrl click 8 keyup ctrl
+          sleep 1
+          cat "$RUNNER_TEMP/said"
+          printf '%s\n' "watching" "Button.Right 40,30 shift false ctrl false" "Button.Middle 50,31 shift true ctrl false" "Button.Back 51,32 shift false ctrl true" | diff - "$RUNNER_TEMP/said"

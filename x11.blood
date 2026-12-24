@@ -1,0 +1,135 @@
+/// Linux with X11: a connection of our own to the X server grabs those buttons on the window, so
+/// the server tells us about them and the toolkit's connection is left alone.
+namespace clicks
+
+const X_RELEASE: u8 = 5
+/// `XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE`.
+const X_MASK: u16 = 12
+const X_ASYNC: u8 = 1
+/// Middle, right and the ones at the side. 4 to 7 are the wheel.
+const X_BUTTONS: [u8; 4] = [2, 3, 8, 9]
+const X_SHIFT: u16 = 1
+const X_LOCK: u16 = 2
+const X_CTRL: u16 = 4
+const X_NUM: u16 = 16
+
+fn x_open() -> Option<u64> needs { ClickSys } {
+    if std.os.target() is .Linux {
+        let link = ClickSys.x_connect(0, 0)
+        if ClickSys.x_failed(link) != 0 {
+            ClickSys.x_disconnect(link)
+            return .None
+        }
+        return .Some(link)
+    }
+    .None
+}
+
+fn x_close(link: u64) needs { ClickSys } {
+    if std.os.target() is .Linux { ClickSys.x_disconnect(link) }
+}
+
+/// The first `len` bytes of what the server said at `at`; empty when it said nothing.
+fn x_read(at: u64, len: u64) -> Vec<u8> needs { ClickSys } {
+    let out: Vec<u8> = []
+    if std.os.target() is .Linux {
+        if at == 0 { return out }
+        for _ in 0..len { out.push(0) }
+        let into: [u8] = std.buf.slice_mut<u8>(mut out.items, 0, len)
+        let _ = ClickSys.copy(mut into, at, len)
+    }
+    out
+}
+
+/// The same, and frees it.
+fn x_answer(at: u64, len: u64) -> Vec<u8> needs { ClickSys } {
+    let out = x_read(at, len)
+    if std.os.target() is .Linux { if at != 0 { ClickSys.release(at) } }
+    out
+}
+
+/// Numbers come in the byte order of this machine, which on what Blood builds for is the little one.
+fn u16_at(b: [u8], at: u64) -> u64 { b[at].to_u64() | (b[at + 1].to_u64() << 8) }
+fn u32_at(b: [u8], at: u64) -> u64 { u16_at(b, at) | (u16_at(b, at + 2) << 16) }
+
+fn x_front(link: u64) -> u64 needs { ClickSys } {
+    if std.os.target() is .Linux {
+        if link == 0 || ClickSys.x_failed(link) != 0 { return 0 }
+        let focus = x_answer(ClickSys.x_focus(link, ClickSys.x_ask_focus(link), 0), 32)
+        if focus.is_empty() { return 0 }
+        // 0 is none and 1 is whatever the pointer is on.
+        let window = u32_at(focus.view_of(), 8)
+        if window <= 1 { return 0 }
+        let name = std.bytes.of_str("_NET_WM_PID")
+        let atom = x_answer(ClickSys.x_atom(link, ClickSys.x_ask_atom(link, 1, name.len().to_u16(), name), 0), 12)
+        if atom.is_empty() { return 0 }
+        // 6 is `XCB_ATOM_CARDINAL`. The value comes after the 32 bytes of every answer.
+        let said = ClickSys.x_property(link, ClickSys.x_ask_property(link, 0, window.to_u32(), u32_at(atom.view_of(), 8).to_u32(), 6, 0, 1), 0)
+        let head = x_read(said, 32)
+        let has_value = !head.is_empty() && u32_at(head.view_of(), 16) == 1
+        let pid = x_answer(said, if has_value { 36 } else { 32 })
+        return if has_value && u32_at(pid.view_of(), 32) == ClickSys.own_pid().to_u64() { window } else { 0 }
+    }
+    0
+}
+
+/// The keys that may be down with the button. A grab is for exact keys, and the locks count as
+/// ones; asking for any would fail when the window manager has one of them, such as Alt.
+fn x_mods() -> Vec<u16> {
+    let out: Vec<u16> = []
+    for keys in [0u16, X_SHIFT, X_CTRL, X_SHIFT | X_CTRL] {
+        for locks in [0u16, X_LOCK, X_NUM, X_LOCK | X_NUM] { out.push(keys | locks) }
+    }
+    out
+}
+
+fn x_watch(link: u64, window: u64) -> bool needs { ClickSys } {
+    if std.os.target() is .Linux {
+        if link == 0 { return false }
+        for button in X_BUTTONS {
+            for mods in x_mods() {
+                let _ = ClickSys.x_grab(link, 0, window.to_u32(), X_MASK, X_ASYNC, X_ASYNC, 0, 0, button, mods)
+            }
+        }
+        let _ = ClickSys.x_flush(link)
+        return ClickSys.x_failed(link) == 0
+    }
+    false
+}
+
+fn x_forget(link: u64, window: u64) needs { ClickSys } {
+    if std.os.target() is .Linux {
+        for button in X_BUTTONS {
+            for mods in x_mods() { let _ = ClickSys.x_ungrab(link, button, window.to_u32(), mods) }
+        }
+        let _ = ClickSys.x_flush(link)
+    }
+}
+
+/// The next button let go inside its window. The rest of what the server says is left out.
+fn x_take(link: u64) -> Option<Click> needs { ClickSys } {
+    if std.os.target() is .Linux {
+        if link == 0 || ClickSys.x_failed(link) != 0 { return .None }
+        loop {
+            let event = x_answer(ClickSys.x_event(link), 32)
+            if event.is_empty() { return .None }
+            let .Some(click) = x_click(event.view_of()) else { continue }
+            let size = x_answer(ClickSys.x_size(link, ClickSys.x_ask_size(link, click.window.to_u32()), 0), 20)
+            if size.is_empty() { continue }
+            if click.x < u16_at(size.view_of(), 16).to_i32() && click.y < u16_at(size.view_of(), 18).to_i32() { return .Some(click) }
+        }
+    }
+    .None
+}
+
+/// What a `ButtonRelease` event says, unless it is out by the left or the top.
+fn x_click(event: [u8]) -> Option<Click> {
+    // The high bit marks the events that another program sent.
+    if event.len() < 32 || event[0] != X_RELEASE { return .None }
+    let button: Button = match event[1] { 2 => .Middle, 3 => .Right, 8 => .Back, 9 => .Forward, _ => return .None }
+    let x = signed(u16_at(event, 24))
+    let y = signed(u16_at(event, 26))
+    if x < 0 || y < 0 { return .None }
+    let state = u16_at(event, 28)
+    .Some(Click { window: u32_at(event, 12), button, x, y, shift: (state & 1) != 0, ctrl: (state & 4) != 0 })
+}

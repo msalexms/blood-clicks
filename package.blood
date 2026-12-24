@@ -1,0 +1,24 @@
+/// Clicks of the right, middle and side buttons on a window whose toolkit only tells about the left.
+Package {
+    name: "clicks"
+    version: "0.1.0"
+    src: "."
+    ffi: Ffi {
+        symbols: [
+            // Windows
+            "SetWindowSubclass", "RemoveWindowSubclass", "DefSubclassProc", "GetActiveWindow", "GetClientRect",
+            "SetPropW", "GetPropW", "RemovePropW", "blood_clicks_proc",
+            // Linux
+            "xcb_connect", "xcb_connection_has_error", "xcb_disconnect", "xcb_flush",
+            "xcb_grab_button", "xcb_ungrab_button", "xcb_poll_for_event",
+            "xcb_get_input_focus", "xcb_get_input_focus_reply",
+            "xcb_intern_atom", "xcb_intern_atom_reply", "xcb_get_property", "xcb_get_property_reply",
+            "xcb_get_geometry", "xcb_get_geometry_reply",
+            "memcpy", "free", "getpid",
+            // For the tests, which make a window and click on it.
+            "CreateWindowExW", "DestroyWindow", "SendMessageW",
+        ]
+        windows: Link { libs: ["user32", "comctl32"] }
+        linux: Link { libs: ["xcb"] }
+    }
+}

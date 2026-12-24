@@ -1,0 +1,123 @@
+/// Clicks of the right, middle and side buttons on windows whose toolkit only tells about the
+/// left one. `open`, `watch` each window once, then `take` on each turn of the window's loop.
+namespace clicks
+
+@derive(Copy, Eq, Show)
+pub enum Button { Middle, Right, Back, Forward }
+
+/// A button pressed and let go. `x` and `y` are pixels from the top left corner of the inside of
+/// the window, where it was let go.
+@derive(Copy, Eq, Show)
+pub struct Click {
+    pub window: u64
+    pub button: Button
+    pub x: i32
+    pub y: i32
+    pub shift: bool = false
+    pub ctrl: bool = false
+}
+
+/// What is watched. Close it when the windows are gone.
+pub struct Clicks {
+    /// The connection to the X server; 0 on Windows, which needs none.
+    priv link: u64
+    priv windows: Vec<u64>
+}
+
+/// Starts. `None` where these clicks can't be known: under Wayland, or without a screen.
+pub fn open() -> Option<Clicks> needs { ClickSys } {
+    match std.os.target() {
+        .Windows => .Some(Clicks { link: 0, windows: [] }),
+        .Linux => match x_open() {
+            .Some(link) => .Some(Clicks { link, windows: [] }),
+            .None => .None,
+        },
+        _ => .None,
+    }
+}
+
+/// The window of this program that has the keyboard: its `HWND`, or its number in the X server.
+/// 0 when another program has it. It is what to `watch` when the toolkit doesn't tell its windows.
+pub fn Clicks.front(c: Clicks) -> u64 needs { ClickSys } {
+    if std.os.target() is .Windows { win_front() } else { x_front(c.link) }
+}
+
+/// Whether `window` is watched already.
+pub fn Clicks.watches(c: Clicks, window: u64) -> bool {
+    for w in c.windows { if w == window { return true } }
+    false
+}
+
+/// Watches `window`. On Windows it must be one of the calling thread. False when the system
+/// refuses. Doing it twice is the same as once.
+pub fn Clicks.watch(mut c: Clicks, window: u64) -> bool needs { ClickSys } {
+    if window == 0 { return false }
+    if c.watches(window) { return true }
+    let done = if std.os.target() is .Windows { win_watch(window) } else { x_watch(c.link, window) }
+    if done { c.windows.push(window) }
+    done
+}
+
+/// Stops watching `window`; for one that was closed too.
+pub fn Clicks.forget(mut c: Clicks, window: u64) needs { ClickSys } {
+    let left: Vec<u64> = []
+    for w in c.windows {
+        if w != window {
+            left.push(w)
+        } else if std.os.target() is .Windows {
+            win_forget(w)
+        } else {
+            x_forget(c.link, w)
+        }
+    }
+    c.windows = left
+}
+
+/// Forgets the windows that aren't in `windows`, such as those closed since the last time.
+pub fn Clicks.keep(mut c: Clicks, windows: [u64]) needs { ClickSys } {
+    let gone: Vec<u64> = []
+    for w in c.windows {
+        let stays = false
+        for one in windows { if one == w { stays = true } }
+        if !stays { gone.push(w) }
+    }
+    for w in gone { c.forget(w) }
+}
+
+/// The next click that was not taken yet, in the order they were made in each window.
+pub fn Clicks.take(mut c: Clicks) -> Option<Click> needs { ClickSys } {
+    if !(std.os.target() is .Windows) { return x_take(c.link) }
+    for w in c.windows {
+        if win_take(w) is .Some(click) { return .Some(click) }
+    }
+    .None
+}
+
+/// Stops watching everything.
+pub fn Clicks.close(mut c: Clicks) needs { ClickSys } {
+    while !c.windows.is_empty() {
+        let first = c.windows[0]
+        c.forget(first)
+    }
+    if c.link != 0 { x_close(c.link) }
+    c.link = 0
+}
+
+/// A click in one number, to keep it as a property of its window. Never 0.
+fn pack(button: Button, x: i32, y: i32, shift: bool, ctrl: bool) -> u64 {
+    let b: u64 = match button { .Middle => 1, .Right => 2, .Back => 3, .Forward => 4 }
+    let mods: u64 = (if shift { 8 } else { 0 }) + (if ctrl { 16 } else { 0 })
+    (std.num.clamp(x, 0, 65535).to_u64() << 32) | (std.num.clamp(y, 0, 65535).to_u64() << 16) | mods | b
+}
+
+fn unpack(window: u64, n: u64) -> Option<Click> {
+    let button: Button = match n & 7 { 1 => .Middle, 2 => .Right, 3 => .Back, 4 => .Forward, _ => return .None }
+    .Some(Click {
+        window,
+        button,
+        x: ((n >> 32) & 0xFFFF).to_i32(),
+        y: ((n >> 16) & 0xFFFF).to_i32(),
+        shift: (n & 8) != 0,
+        ctrl: (n & 16) != 0,
+    })
+}

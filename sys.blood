@@ -1,0 +1,71 @@
+namespace clicks
+
+/// `RECT`.
+@derive(Copy)
+@repr(C)
+struct Rect {
+    left: i32
+    top: i32
+    right: i32
+    bottom: i32
+}
+
+/// What is asked of the system.
+pub extern service ClickSys {
+    @target(os = "windows")
+    @c_symbol("blood_clicks_proc")
+    priv fn proc() -> std.ffi.CFn<fn(u64, u32, u64, i64, u64, u64) -> i64>;
+    @target(os = "windows")
+    priv fn set_subclass(window: u64, proc: std.ffi.CFn<fn(u64, u32, u64, i64, u64, u64) -> i64>, id: u64, data: u64) -> i32 = "SetWindowSubclass";
+    @target(os = "windows")
+    priv fn remove_subclass(window: u64, proc: std.ffi.CFn<fn(u64, u32, u64, i64, u64, u64) -> i64>, id: u64) -> i32 = "RemoveWindowSubclass";
+    @target(os = "windows")
+    priv fn next_proc(window: u64, message: u32, wparam: u64, lparam: i64) -> i64 = "DefSubclassProc";
+    @target(os = "windows")
+    priv fn active_window() -> u64 = "GetActiveWindow";
+    @target(os = "windows")
+    priv fn client_rect(window: u64, mut rect: Rect) -> i32 = "GetClientRect";
+    @target(os = "windows")
+    priv fn set_prop(window: u64, @ptr name: [u16], value: u64) -> i32 = "SetPropW";
+    @target(os = "windows")
+    priv fn get_prop(window: u64, @ptr name: [u16]) -> u64 = "GetPropW";
+    @target(os = "windows")
+    priv fn remove_prop(window: u64, @ptr name: [u16]) -> u64 = "RemovePropW";
+
+    @target(os = "linux")
+    priv fn x_connect(name: u64, screen: u64) -> u64 = "xcb_connect";
+    @target(os = "linux")
+    priv fn x_failed(link: u64) -> i32 = "xcb_connection_has_error";
+    @target(os = "linux")
+    priv fn x_disconnect(link: u64) = "xcb_disconnect";
+    @target(os = "linux")
+    priv fn x_flush(link: u64) -> i32 = "xcb_flush";
+    @target(os = "linux")
+    priv fn x_grab(link: u64, owner: u8, window: u32, mask: u16, pointer: u8, keyboard: u8, confine: u32, cursor: u32, button: u8, mods: u16) -> u32 = "xcb_grab_button";
+    @target(os = "linux")
+    priv fn x_ungrab(link: u64, button: u8, window: u32, mods: u16) -> u32 = "xcb_ungrab_button";
+    @target(os = "linux")
+    priv fn x_event(link: u64) -> u64 = "xcb_poll_for_event";
+    @target(os = "linux")
+    priv fn x_ask_focus(link: u64) -> u32 = "xcb_get_input_focus";
+    @target(os = "linux")
+    priv fn x_focus(link: u64, cookie: u32, error: u64) -> u64 = "xcb_get_input_focus_reply";
+    @target(os = "linux")
+    priv fn x_ask_atom(link: u64, only_if_exists: u8, len: u16, @ptr name: [u8]) -> u32 = "xcb_intern_atom";
+    @target(os = "linux")
+    priv fn x_atom(link: u64, cookie: u32, error: u64) -> u64 = "xcb_intern_atom_reply";
+    @target(os = "linux")
+    priv fn x_ask_property(link: u64, delete: u8, window: u32, property: u32, kind: u32, from: u32, len: u32) -> u32 = "xcb_get_property";
+    @target(os = "linux")
+    priv fn x_property(link: u64, cookie: u32, error: u64) -> u64 = "xcb_get_property_reply";
+    @target(os = "linux")
+    priv fn x_ask_size(link: u64, window: u32) -> u32 = "xcb_get_geometry";
+    @target(os = "linux")
+    priv fn x_size(link: u64, cookie: u32, error: u64) -> u64 = "xcb_get_geometry_reply";
+    @target(os = "linux")
+    priv fn copy(@ptr mut into: [u8], from: u64, len: u64) -> u64 = "memcpy";
+    @target(os = "linux")
+    priv fn release(at: u64) = "free";
+    @target(os = "linux")
+    priv fn own_pid() -> i32 = "getpid";
+}
