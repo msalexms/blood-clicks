@@ -3,6 +3,6 @@ Package {
     src: "."
     entry: "follow.main"
     deps: [
-        Dep { name: "clicks", source: .Git { url: "https://github.com/msalexms/blood-clicks", tag: "v0.1.0" }, allow_ffi: true, allow_callbacks: ["blood_clicks_proc"] }
+        Dep { name: "clicks", source: .Git { url: "https://github.com/msalexms/blood-clicks", tag: "v0.2.0" }, allow_ffi: true, allow_callbacks: ["blood_clicks_proc"] }
     ]
 }

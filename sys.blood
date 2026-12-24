@@ -41,7 +41,18 @@ pub extern service ClickSys {
     @target(os = "linux")
     priv fn x_flush(link: u64) -> i32 = "xcb_flush";
     @target(os = "linux")
-    priv fn x_grab(link: u64, owner: u8, window: u32, mask: u16, pointer: u8, keyboard: u8, confine: u32, cursor: u32, button: u8, mods: u16) -> u32 = "xcb_grab_button";
+    priv fn x_grab(link: u64, owner: u8, window: u32, mask: u16, pointer: u8, keyboard: u8, confine: u32, cursor: u32, button: u8, mods: u16) -> u32 = "xcb_grab_button_checked";
+    /// The error of a request, or 0.
+    @target(os = "linux")
+    priv fn x_check(link: u64, cookie: u32) -> u64 = "xcb_request_check";
+    @target(os = "linux")
+    priv fn x_new_id(link: u64) -> u32 = "xcb_generate_id";
+    @target(os = "linux")
+    priv fn x_create(link: u64, depth: u8, window: u32, parent: u32, x: i16, y: i16, w: u16, h: u16, border: u16, class: u16, visual: u32, mask: u32, @ptr values: [u32]) -> u32 = "xcb_create_window";
+    @target(os = "linux")
+    priv fn x_map(link: u64, window: u32) -> u32 = "xcb_map_window";
+    @target(os = "linux")
+    priv fn x_destroy(link: u64, window: u32) -> u32 = "xcb_destroy_window";
     @target(os = "linux")
     priv fn x_ungrab(link: u64, button: u8, window: u32, mods: u16) -> u32 = "xcb_ungrab_button";
     @target(os = "linux")

@@ -24,7 +24,7 @@ Requires Blood 0.0.19. Add to your `package.blood`:
 deps: [
     Dep {
         name: "clicks",
-        source: .Git { url: "https://github.com/msalexms/blood-clicks", tag: "v0.1.0" },
+        source: .Git { url: "https://github.com/msalexms/blood-clicks", tag: "v0.2.0" },
         allow_ffi: true,
         allow_callbacks: ["blood_clicks_proc"],
     },
@@ -51,15 +51,16 @@ A click is a button that goes down and up inside the window, and is told when it
 ## How it works
 
 - **Windows:** `watch` adds a procedure of its own to the window with `SetWindowSubclass`, which leaves the toolkit's in place. It keeps up to eight clicks as properties of the window, so there is nothing global, and the messages go on to the toolkit.
-- **Linux:** `open` connects to the X server on its own, and `watch` asks it with `GrabButton` for those buttons on the window. The toolkit's connection isn't touched. `front` finds the window with `_NET_WM_PID`, which the toolkit has to set.
+- **Linux:** `open` connects to the X server on its own, and `watch` asks it with `GrabButton` for those buttons on the window. The toolkit's connection isn't touched. When the window manager has them already, as Openbox does, it asks on an invisible window inside it instead. `front` finds the window with `_NET_WM_PID`, which the toolkit has to set.
 
 ## Limits
 
 - **Not on Wayland:** there a program only gets the mouse through the connection that made the window, which the toolkit keeps. `open` returns `None`, or finds nothing if there is an X server too.
 - On Windows the window must be one of the calling thread.
+- On Linux, under such a window manager, a window made of smaller ones loses its left clicks on those: watch the small one. Blood's `ui` makes only one.
 - On Linux a click with Alt or the Windows key goes to the window manager, not here. A program that runs in the window and asked X for these buttons doesn't get them any more.
 - macOS: `open` returns `None`.
 
 ## Develop
 
-`blood test` clicks on hidden windows on Windows, and reads events of X11 anywhere. In GitHub Actions, `examples/follow` also gets real clicks on Linux.
+`blood test` clicks on hidden windows on Windows, and reads events of X11 anywhere. In GitHub Actions, `examples/follow` also gets real clicks on Linux, with and without a window manager.

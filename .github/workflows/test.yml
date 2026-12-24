@@ -5,6 +5,7 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood
@@ -18,7 +19,7 @@ jobs:
       - name: Install the X server
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -yqq --no-install-recommends libxcb1-dev xvfb xterm xdotool
+          sudo apt-get install -yqq --no-install-recommends libxcb1-dev xvfb xterm xdotool openbox x11-utils
       - name: Test
         run: |
           blood test
@@ -35,12 +36,23 @@ jobs:
           sleep 1
           xterm -geometry 60x20+100+50 & 
           sleep 2
-          window=$(xdotool search --onlyvisible --class xterm | head -1)
-          "$RUNNER_TEMP/follow" "$window" > "$RUNNER_TEMP/said" &
-          sleep 1
-          xdotool mousemove --window "$window" 40 30 click 3
-          xdotool mousemove --window "$window" 50 31 keydown shift click 2 keyup shift
-          xdotool mousemove --window "$window" 51 32 click 1 click 4 keydown ctrl click 8 keyup ctrl
-          sleep 1
-          cat "$RUNNER_TEMP/said"
-          printf '%s\n' "watching" "Button.Right 40,30 shift false ctrl false" "Button.Middle 50,31 shift true ctrl false" "Button.Back 51,32 shift false ctrl true" | diff - "$RUNNER_TEMP/said"
+          try() {
+            window=$(xdotool search --onlyvisible "$1" | head -1)
+            "$RUNNER_TEMP/follow" "$window" > "$RUNNER_TEMP/said" &
+            follow=$!
+            sleep 1
+            xdotool mousemove --window "$window" 40 30 click 3
+            xdotool mousemove --window "$window" 50 31 keydown shift click 2 keyup shift
+            xdotool mousemove --window "$window" 51 32 click 1 click 4 keydown ctrl click 8 keyup ctrl
+            sleep 1
+            cat "$RUNNER_TEMP/said"
+            printf '%s\n' "watching" "Button.Right 40,30 shift false ctrl false" "Button.Middle 50,31 shift true ctrl false" "Button.Back 51,32 shift false ctrl true" | diff - "$RUNNER_TEMP/said"
+            kill $follow; wait $follow 2>/dev/null || true
+          }
+          try xterm
+          # Openbox has the right button of every window. The window keeps getting the left one.
+          pkill xterm; openbox & sleep 1
+          stdbuf -oL xev -geometry 300x200 > "$RUNNER_TEMP/xev" & sleep 2
+          xdotool search --name 'Event Tester' windowfocus; sleep 1
+          try 'Event Tester'
+          grep -A3 '^ButtonPress' "$RUNNER_TEMP/xev" | grep -c 'button 1,' | grep -qx 1

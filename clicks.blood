@@ -22,14 +22,16 @@ pub struct Clicks {
     /// The connection to the X server; 0 on Windows, which needs none.
     priv link: u64
     priv windows: Vec<u64>
+    /// Where the X server was asked for the buttons of each of them.
+    priv grabs: Vec<u64>
 }
 
 /// Starts. `None` where these clicks can't be known: under Wayland, or without a screen.
 pub fn open() -> Option<Clicks> needs { ClickSys } {
     match std.os.target() {
-        .Windows => .Some(Clicks { link: 0, windows: [] }),
+        .Windows => .Some(Clicks { link: 0, windows: [], grabs: [] }),
         .Linux => match x_open() {
-            .Some(link) => .Some(Clicks { link, windows: [] }),
+            .Some(link) => .Some(Clicks { link, windows: [], grabs: [] }),
             .None => .None,
         },
         _ => .None,
@@ -53,24 +55,30 @@ pub fn Clicks.watches(c: Clicks, window: u64) -> bool {
 pub fn Clicks.watch(mut c: Clicks, window: u64) -> bool needs { ClickSys } {
     if window == 0 { return false }
     if c.watches(window) { return true }
-    let done = if std.os.target() is .Windows { win_watch(window) } else { x_watch(c.link, window) }
-    if done { c.windows.push(window) }
-    done
+    let on: u64 = if std.os.target() is .Windows { if win_watch(window) { window } else { 0 } } else { x_watch(c.link, window) }
+    if on == 0 { return false }
+    c.windows.push(window)
+    c.grabs.push(on)
+    true
 }
 
 /// Stops watching `window`; for one that was closed too.
 pub fn Clicks.forget(mut c: Clicks, window: u64) needs { ClickSys } {
     let left: Vec<u64> = []
-    for w in c.windows {
+    let grabs: Vec<u64> = []
+    for i in 0..c.windows.len() {
+        let w = c.windows[i]
         if w != window {
             left.push(w)
+            grabs.push(c.grabs[i])
         } else if std.os.target() is .Windows {
             win_forget(w)
         } else {
-            x_forget(c.link, w)
+            x_forget(c.link, w, c.grabs[i])
         }
     }
     c.windows = left
+    c.grabs = grabs
 }
 
 /// Forgets the windows that aren't in `windows`, such as those closed since the last time.
@@ -86,7 +94,7 @@ pub fn Clicks.keep(mut c: Clicks, windows: [u64]) needs { ClickSys } {
 
 /// The next click that was not taken yet, in the order they were made in each window.
 pub fn Clicks.take(mut c: Clicks) -> Option<Click> needs { ClickSys } {
-    if !(std.os.target() is .Windows) { return x_take(c.link) }
+    if !(std.os.target() is .Windows) { return x_take(c.link, c.windows.view_of(), c.grabs.view_of()) }
     for w in c.windows {
         if win_take(w) is .Some(click) { return .Some(click) }
     }

@@ -6,6 +6,11 @@ const X_RELEASE: u8 = 5
 /// `XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE`.
 const X_MASK: u16 = 12
 const X_ASYNC: u8 = 1
+const X_INPUT_ONLY: u16 = 2
+/// `XCB_CW_OVERRIDE_REDIRECT`: it is shown without asking whoever arranges what the window has.
+const X_OVERRIDE: u32 = 512
+/// The side of a cover, in pixels: more than any window has, so that it never has to grow.
+const X_COVER: u16 = 16384
 /// Middle, right and the ones at the side. 4 to 7 are the wheel.
 const X_BUTTONS: [u8; 4] = [2, 3, 8, 9]
 const X_SHIFT: u16 = 1
@@ -83,21 +88,54 @@ fn x_mods() -> Vec<u16> {
     out
 }
 
-fn x_watch(link: u64, window: u64) -> bool needs { ClickSys } {
+/// Asks for the buttons on `window`. False when another program has any of them.
+priv fn x_grab_all(link: u64, window: u64) -> bool needs { ClickSys } {
+    let all = true
     if std.os.target() is .Linux {
-        if link == 0 { return false }
+        let asked: Vec<u32> = []
         for button in X_BUTTONS {
             for mods in x_mods() {
-                let _ = ClickSys.x_grab(link, 0, window.to_u32(), X_MASK, X_ASYNC, X_ASYNC, 0, 0, button, mods)
+                asked.push(ClickSys.x_grab(link, 0, window.to_u32(), X_MASK, X_ASYNC, X_ASYNC, 0, 0, button, mods))
             }
         }
-        let _ = ClickSys.x_flush(link)
-        return ClickSys.x_failed(link) == 0
+        for cookie in asked {
+            let wrong = ClickSys.x_check(link, cookie)
+            if wrong != 0 {
+                ClickSys.release(wrong)
+                all = false
+            }
+        }
     }
-    false
+    all
 }
 
-fn x_forget(link: u64, window: u64) needs { ClickSys } {
+/// Gives the window where the buttons were asked for: `window`, or a cover for it. 0 when neither
+/// can be.
+///
+/// Some window managers, such as Openbox, have asked for the buttons on the window before, to give
+/// it the keyboard with a click, and pass them on. Only one can ask on each window, so then it is
+/// done on a cover: a window inside it that can't be seen and keeps nothing else, so what isn't
+/// asked for goes on to the window as if there were no cover.
+fn x_watch(link: u64, window: u64) -> u64 needs { ClickSys } {
+    if std.os.target() is .Linux {
+        if link == 0 { return 0 }
+        if x_grab_all(link, window) { return window }
+        x_ungrab_all(link, window)
+        if ClickSys.x_failed(link) != 0 { return 0 }
+        let cover = ClickSys.x_new_id(link)
+        let _ = ClickSys.x_create(link, 0, cover, window.to_u32(), 0, 0, X_COVER, X_COVER, 0, X_INPUT_ONLY, 0, X_OVERRIDE, [1u32])
+        if x_grab_all(link, cover.to_u64()) {
+            let _ = ClickSys.x_map(link, cover)
+            let _ = ClickSys.x_flush(link)
+            return cover.to_u64()
+        }
+        let _ = ClickSys.x_destroy(link, cover)
+        let _ = ClickSys.x_flush(link)
+    }
+    0
+}
+
+priv fn x_ungrab_all(link: u64, window: u64) needs { ClickSys } {
     if std.os.target() is .Linux {
         for button in X_BUTTONS {
             for mods in x_mods() { let _ = ClickSys.x_ungrab(link, button, window.to_u32(), mods) }
@@ -106,14 +144,26 @@ fn x_forget(link: u64, window: u64) needs { ClickSys } {
     }
 }
 
+/// `on` is what `x_watch` gave for `window`.
+fn x_forget(link: u64, window: u64, on: u64) needs { ClickSys } {
+    if on == window {
+        x_ungrab_all(link, window)
+    } else if std.os.target() is .Linux {
+        let _ = ClickSys.x_destroy(link, on.to_u32())
+        let _ = ClickSys.x_flush(link)
+    }
+}
+
 /// The next button let go inside its window. The rest of what the server says is left out.
-fn x_take(link: u64) -> Option<Click> needs { ClickSys } {
+fn x_take(link: u64, windows: [u64], grabs: [u64]) -> Option<Click> needs { ClickSys } {
     if std.os.target() is .Linux {
         if link == 0 || ClickSys.x_failed(link) != 0 { return .None }
         loop {
             let event = x_answer(ClickSys.x_event(link), 32)
             if event.is_empty() { return .None }
-            let .Some(click) = x_click(event.view_of()) else { continue }
+            let .Some(said) = x_click(event.view_of()) else { continue }
+            let click: Click = said
+            for i in 0..grabs.len() { if grabs[i] == click.window { click.window = windows[i] } }
             let size = x_answer(ClickSys.x_size(link, ClickSys.x_ask_size(link, click.window.to_u32()), 0), 20)
             if size.is_empty() { continue }
             if click.x < u16_at(size.view_of(), 16).to_i32() && click.y < u16_at(size.view_of(), 18).to_i32() { return .Some(click) }
