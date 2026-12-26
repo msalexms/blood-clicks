@@ -2,7 +2,7 @@
 
 # blood-clicks
 
-[![CI](https://github.com/msalexms/blood-clicks/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-clicks/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-clicks?color=d3202f)](https://github.com/msalexms/blood-clicks/releases) ![Blood 0.0.19](https://img.shields.io/badge/Blood-0.0.19-d3202f) ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20X11-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
+[![CI](https://github.com/msalexms/blood-clicks/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-clicks/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-clicks?color=d3202f)](https://github.com/msalexms/blood-clicks/releases) ![Blood 0.0.23](https://img.shields.io/badge/Blood-0.0.23-d3202f) ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20X11-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
 
 **Clicks of the right, middle and side buttons of the mouse, for [Blood](https://github.com/anomalyco/blood) programs.**
 
@@ -18,7 +18,7 @@ For a window made by a toolkit that only tells about the left button, such as Bl
 
 ## Install
 
-Requires Blood 0.0.19. Blood is pre-alpha, so expect this library to change with it.
+Requires Blood 0.0.23. With Blood 0.0.19, use [`v0.2.0`](https://github.com/msalexms/blood-clicks/tree/v0.2.0). Blood is pre-alpha, so expect this library to change with it.
 
 In your `package.blood`:
 
@@ -26,7 +26,7 @@ In your `package.blood`:
 deps: [
     Dep {
         name: "clicks",
-        source: .Git { url: "https://github.com/msalexms/blood-clicks", tag: "v0.2.0" },
+        source: .Git { url: "https://github.com/msalexms/blood-clicks", tag: "v0.2.1" },
         allow_ffi: true,
         allow_callbacks: ["blood_clicks_proc"],
     },
