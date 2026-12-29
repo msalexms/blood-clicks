@@ -1,7 +1,7 @@
-/// Clicks of the right, middle and side buttons on a window whose toolkit only tells about the left.
+/// Clicks of the right, middle and side buttons on a window whose toolkit doesn't tell about all of them.
 Package {
     name: "clicks"
-    version: "0.2.2"
+    version: "0.2.3"
     src: "."
     ffi: Ffi {
         symbols: [

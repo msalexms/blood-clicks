@@ -6,7 +6,7 @@
 
 **Clicks of the right, middle and side buttons of the mouse, for [Blood](https://github.com/anomalyco/blood) programs.**
 
-For a window made by a toolkit that only tells about the left button, such as Blood's own `ui`. With it a program can have context menus, paste with the right button or close tabs with the middle one, while the toolkit's window and connection stay as they were.
+For a window made by a toolkit that doesn't tell about all of them. Blood's own `ui` tells about the right and the middle one since 0.0.26, but not about the side ones: see [below](#with-bloods-ui). With it a program can have context menus, paste with the right button or close tabs with the middle one, while the toolkit's window and connection stay as they were.
 
 ## Features
 
@@ -18,7 +18,7 @@ For a window made by a toolkit that only tells about the left button, such as Bl
 
 ## Install
 
-Requires Blood 0.0.26. With Blood 0.0.23, use [`v0.2.1`](https://github.com/msalexms/blood-clicks/tree/v0.2.1); with Blood 0.0.19, [`v0.2.0`](https://github.com/msalexms/blood-clicks/tree/v0.2.0). Blood is pre-alpha, so expect this library to change with it.
+Requires Blood 0.0.26. With Blood 0.0.23, use [`v0.2.1`](https://github.com/msalexms/blood-clicks/tree/v0.2.1); with Blood 0.0.19, [`v0.2.0`](https://github.com/msalexms/blood-clicks/tree/v0.2.0). Those two only work as a package of your workspace: Blood refuses them as a `.Git` dependency. Blood is pre-alpha, so expect this library to change with it.
 
 In your `package.blood`:
 
@@ -26,7 +26,7 @@ In your `package.blood`:
 deps: [
     Dep {
         name: "clicks",
-        source: .Git { url: "https://github.com/msalexms/blood-clicks", tag: "v0.2.2" },
+        source: .Git { url: "https://github.com/msalexms/blood-clicks", tag: "v0.2.3" },
         allow_ffi: true,
         allow_callbacks: ["blood_clicks_proc"],
     },
@@ -58,6 +58,19 @@ A click is a button that goes down and up inside the window, and is told when it
 ### Waking up
 
 On Windows a click is a message to the window, so a loop that waits for messages wakes up with it. On Linux it comes by another connection to the X server, so a loop that waits has to look now and then: 50 ms is not noticed.
+
+### With Blood's `ui`
+
+Since Blood 0.0.26, `ui` also tells the scene about the right and the middle button. On Windows a click of them then arrives twice, here and there, and the scene may do something with it, such as closing a list that is open. If you take them here and your program reads the events of the window itself, leave these out before they get to the scene:
+
+```blood
+/// Whether it is the right or the middle button, which this program takes with `clicks`.
+fn is_other(ev: ui.engine.HostEvent) -> bool {
+    (ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP) && (ev.mods & ui.engine.BUTTON_MASK) != 0
+}
+```
+
+On Linux with X11 they only arrive here. If the right and the middle button are all you need, use those of `ui`: they work on Wayland too.
 
 ### How it works
 

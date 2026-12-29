@@ -35,16 +35,14 @@ fn bit(button: Button) -> u64 {
 /// Runs for each message of a watched window. It only takes notes: the message goes on.
 @target(os: "windows")
 @c_fn("blood_clicks_proc")
-pub fn blood_clicks_proc(window: u64, message: u32, wparam: u64, lparam: i64, id: u64, data: u64) -> i64 {
-    provide { ClickSys } {
-        if message == WM_NCDESTROY {
-            win_forget(window)
-        } else if pressed(message, wparam) is .Some(what) {
-            let at: u64 = (lparam & 0xFFFFFFFF).to_u64()
-            note(window, what.0, what.1, signed(at & 0xFFFF), signed((at >> 16) & 0xFFFF), (wparam & 4) != 0, (wparam & 8) != 0)
-        }
-        ClickSys.next_proc(window, message, wparam, lparam)
+pub fn blood_clicks_proc(window: u64, message: u32, wparam: u64, lparam: i64, id: u64, data: u64) -> i64 needs { ClickSys } {
+    if message == WM_NCDESTROY {
+        win_forget(window)
+    } else if pressed(message, wparam) is .Some(what) {
+        let at: u64 = (lparam & 0xFFFFFFFF).to_u64()
+        note(window, what.0, what.1, signed(at & 0xFFFF), signed((at >> 16) & 0xFFFF), (wparam & 4) != 0, (wparam & 8) != 0)
     }
+    ClickSys.next_proc(window, message, wparam, lparam)
 }
 
 /// 16 bits with sign.

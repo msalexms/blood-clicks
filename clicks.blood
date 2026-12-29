@@ -1,5 +1,5 @@
-/// Clicks of the right, middle and side buttons on windows whose toolkit only tells about the
-/// left one. `open`, `watch` each window once, then `take` on each turn of the window's loop.
+/// Clicks of the right, middle and side buttons on windows whose toolkit doesn't tell about
+/// all of them. `open`, `watch` each window once, then `take` on each turn of the window's loop.
 namespace clicks
 
 @derive(Copy, Eq, Show)
