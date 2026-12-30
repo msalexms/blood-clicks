@@ -3,6 +3,7 @@
 # blood-clicks
 
 [![CI](https://github.com/msalexms/blood-clicks/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-clicks/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-clicks?color=d3202f)](https://github.com/msalexms/blood-clicks/releases) ![Blood 0.0.26](https://img.shields.io/badge/Blood-0.0.26-d3202f) ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20X11-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
+[![BloodPkg](https://bloodpkg.org/badge/msalexms/blood-clicks.svg)](https://bloodpkg.org/pkg/msalexms/blood-clicks/)
 
 **Clicks of the right, middle and side buttons of the mouse, for [Blood](https://github.com/anomalyco/blood) programs.**
 
